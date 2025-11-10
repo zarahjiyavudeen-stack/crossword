@@ -1,0 +1,448 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Crossword – Instant Check</title>
+<style>
+  :root{
+    --bg:#0f1115;--panel:#171a21;--ink:#e8eefc;--muted:#a6b0cf;
+    --accent:#7aa2f7;--ok:#1f8a36;--bad:#b33a3a;--hi:#2a3245;
+    --cell:#0f1320;--border:#2b344a
+  }
+  *{box-sizing:border-box}
+  body{
+    margin:0;background:linear-gradient(180deg,#0b0e16,#0f1115 30%);
+    color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,Segoe UI,Roboto,Arial
+  }
+  header{display:flex;align-items:baseline;gap:10px;padding:20px 20px 0}
+  h1{font-size:1.25rem;margin:0}
+  .tag{color:var(--muted)}
+  .layout{
+    display:grid;grid-template-columns:minmax(280px,1fr) 2fr;gap:18px;padding:18px
+  }
+  .panel{
+    background:var(--panel);border:1px solid var(--border);
+    border-radius:14px;padding:14px
+  }
+  .grid{
+    display:grid;gap:2px;background:var(--border);padding:2px;border-radius:10px;width:max-content
+  }
+  .cell{
+    width:38px;height:38px;background:var(--cell);border-radius:6px;
+    position:relative;display:grid;place-items:center
+  }
+  .cell.black{background:#0a0c12}
+  .cell .num{
+    position:absolute;top:2px;left:4px;font-size:10px;color:var(--muted);user-select:none
+  }
+  .cell input{
+    width:100%;height:100%;border:none;background:transparent;outline:none;
+    text-transform:uppercase;text-align:center;color:var(--ink);font-weight:700;font-size:18px;
+    caret-color:var(--accent)
+  }
+  .cell.word{background:var(--hi)}
+  .cell.active{box-shadow:0 0 0 2px var(--accent) inset}
+  .cell.ok{background:rgba(31,138,54,.25)}
+  .cell.bad{background:rgba(179,58,58,.28)}
+  .clues h2{margin:8px 0;color:var(--muted);font-size:1rem}
+  .clue{
+    padding:8px 10px;border-radius:8px;cursor:pointer
+  }
+  .clue:hover{background:#1a2030}
+  .clue.active{background:#20283a;border-left:3px solid var(--accent)}
+  .toolbar{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px}
+  button{
+    background:#1b2335;color:var(--ink);border:1px solid var(--border);
+    border-radius:10px;padding:8px 12px;font-weight:600;cursor:pointer
+  }
+  button:hover{background:#202a42}
+  .help{color:var(--muted);font-size:.92rem;margin-top:6px}
+  @media (max-width:900px){.layout{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Crossword</h1>
+  <div class="tag">Instant green/red validation + auto-advance</div>
+</header>
+
+<div class="layout">
+  <section class="panel">
+    <div id="grid" class="grid" role="grid" aria-label="Crossword grid"></div>
+  </section>
+
+  <aside class="panel">
+    <div class="toolbar">
+      <button id="checkWord">Check Word</button>
+      <button id="revealLetter">Reveal Letter</button>
+      <button id="revealWord">Reveal Word</button>
+      <button id="resetErrors">Reset Errors</button>
+      <button id="clearAll">Clear All</button>
+    </div>
+    <div class="clues">
+      <h2>Across</h2>
+      <div id="acrossList"></div>
+      <h2>Down</h2>
+      <div id="downList"></div>
+    </div>
+    <div class="help">
+      Type a letter: <b style="color:var(--ok)">green = correct</b>, <b style="color:var(--bad)">red = wrong</b>.<br/>
+      Click a clue or cell to focus a word. Arrows move within the word. Backspace goes back.
+    </div>
+  </aside>
+</div>
+
+<script>
+/* ================================
+   CONFIG – Replace with your puzzle
+   --------------------------------
+   • '#' = black cell; letters = solution (UPPERCASE).
+   • rows/cols must match the grid width/height.
+   • You can provide clues with {num,row,col,answer,clue}. If you omit numbers, auto-numbering is used.
+   • Demo grid below—swap with your own.
+=================================== */
+const CONFIG = {
+  rows: 9,
+  cols: 9,
+  grid: [
+    "###CORTEX",
+    "SKIN###MY",
+    "TACTILE##",
+    "REFLEX###",
+    "###PRESS##",
+    "MYELIN###",
+    "###VIBRATE",
+    "PROPRIO##",
+    "AFFERENT#"
+  ],
+  clues: {
+    across: [
+      { num: 1, row: 0, col: 3, answer: "CORTEX", clue: "Outer layer of the brain that interprets sensory signals." },
+      { num: 2, row: 1, col: 0, answer: "SKIN", clue: "Organ hosting most touch receptors." },
+      { num: 3, row: 1, col: 7, answer: "MY", clue: "Short filler entry (demo)." },
+      { num: 4, row: 2, col: 0, answer: "TACTILE", clue: "Relating to touch." },
+      { num: 5, row: 3, col: 0, answer: "REFLEX", clue: "Involuntary response like the grasp." },
+      { num: 6, row: 4, col: 3, answer: "PRESS", clue: "Sensation when something pushes on skin." },
+      { num: 7, row: 5, col: 0, answer: "MYELIN", clue: "Insulating sheath speeding nerve impulses." },
+      { num: 8, row: 6, col: 3, answer: "VIBRATE", clue: "What rapidly shaking objects do." },
+      { num: 9, row: 7, col: 0, answer: "PROPRIO", clue: "Short for proprioception (position sense)." },
+      { num: 10, row: 8, col: 0, answer: "AFFERENT", clue: "Fibers carrying signals to the CNS." }
+    ],
+    // Replace with real downs or omit; numbering is auto if not provided.
+    down: [
+      { num: 1, row: 0, col: 3, answer: "CSRMMA###", clue: "Demo down to show UI – replace with your real downs." }
+    ]
+  }
+};
+/* ====== End CONFIG ====== */
+
+const gridEl = document.getElementById('grid');
+const acrossListEl = document.getElementById('acrossList');
+const downListEl   = document.getElementById('downList');
+
+const btnCheckWord   = document.getElementById('checkWord');
+const btnRevealLetter= document.getElementById('revealLetter');
+const btnRevealWord  = document.getElementById('revealWord');
+const btnResetErrors = document.getElementById('resetErrors');
+const btnClearAll    = document.getElementById('clearAll');
+
+const R = CONFIG.rows, C = CONFIG.cols;
+gridEl.style.gridTemplateColumns = `repeat(${C}, 38px)`;
+
+// Model
+const meta = Array.from({length:R},()=>Array.from({length:C},()=>({
+  sol:null, input:null, num:null, A:null, D:null, r:0, c:0
+})));
+
+function inBounds(r,c){ return r>=0&&r<R&&c>=0&&c<C; }
+
+// Build cells
+for(let r=0;r<R;r++){
+  for(let c=0;c<C;c++){
+    const ch = (CONFIG.grid[r] && CONFIG.grid[r][c]) || '#';
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    cell.setAttribute('role','gridcell');
+    meta[r][c].r=r; meta[r][c].c=c;
+
+    if(ch === '#'){
+      cell.classList.add('black');
+      gridEl.appendChild(cell);
+      continue;
+    }
+    meta[r][c].sol = ch.toUpperCase();
+
+    const inp = document.createElement('input');
+    inp.maxLength = 1; inp.autocomplete = 'off'; inp.spellcheck = false; inp.inputMode = 'latin';
+    cell.appendChild(inp);
+    meta[r][c].input = inp;
+
+    gridEl.appendChild(cell);
+  }
+}
+
+// Identify word starts & numbering
+function startOfAcross(r,c){ return meta[r][c].sol && (c===0 || !meta[r][c-1].sol); }
+function startOfDown  (r,c){ return meta[r][c].sol && (r===0 || !meta[r-1][c].sol); }
+
+let nextNum = 1;
+const starts = new Map(); // "r,c" => num
+const across = [];
+const down   = [];
+
+for(let r=0;r<R;r++){
+  for(let c=0;c<C;c++){
+    if(!meta[r][c].sol) continue;
+    let assignedHere = false;
+
+    if(startOfAcross(r,c)){
+      const cells=[]; let cc=c;
+      while(inBounds(r,cc) && meta[r][cc].sol){ cells.push([r,cc]); cc++; }
+      const num = nextNum++;
+      across.push({ id:`A${num}`, num, cells, clue:null, answer: cells.map(([rr,cc])=>meta[rr][cc].sol).join('') });
+      for(const [rr,cc] of cells){ meta[rr][cc].A = `A${num}`; }
+      starts.set(`${r},${c}`, num);
+      meta[r][c].num = num; assignedHere = true;
+    }
+    if(startOfDown(r,c)){
+      const cells=[]; let rr=r;
+      while(inBounds(rr,c) && meta[rr][c].sol){ cells.push([rr,c]); rr++; }
+      const num = assignedHere ? starts.get(`${r},${c}`) : nextNum++;
+      down.push({ id:`D${num}`, num, cells, clue:null, answer: cells.map(([rr,cc])=>meta[rr][cc].sol).join('') });
+      for(const [rr,cc] of cells){ meta[rr][cc].D = `D${num}`; }
+      if(!assignedHere){ starts.set(`${r},${c}`, num); meta[r][c].num = num; }
+    }
+  }
+}
+
+// Attach provided clues & answers (override grid letters if lengths match)
+function attach(list, provided){
+  if(!provided) return;
+  provided.forEach(p=>{
+    let tgt = null;
+    if(Number.isInteger(p.row) && Number.isInteger(p.col)){
+      const n = starts.get(`${p.row},${p.col}`);
+      tgt = list.find(x=>x.num===n);
+    }
+    if(!tgt && Number.isInteger(p.num)) tgt = list.find(x=>x.num===p.num);
+    if(!tgt) return;
+    if(p.clue) tgt.clue = p.clue;
+    if(p.answer){
+      const ans = p.answer.toUpperCase();
+      tgt.answer = ans;
+      if(ans.length === tgt.cells.length){
+        tgt.cells.forEach(([rr,cc],i)=>{ meta[rr][cc].sol = ans[i]; });
+      }
+    }
+  });
+}
+attach(across, CONFIG.clues && CONFIG.clues.across);
+attach(down,   CONFIG.clues && CONFIG.clues.down);
+
+// Draw tiny numbers
+for(const [key,num] of starts.entries()){
+  const [r,c] = key.split(',').map(Number);
+  const cell = gridEl.children[r*C + c];
+  if(cell && !cell.classList.contains('black')){
+    const n = document.createElement('div');
+    n.className = 'num'; n.textContent = num;
+    cell.appendChild(n);
+  }
+}
+
+// Render clues
+function renderClues(container, list, prefix){
+  container.innerHTML = '';
+  list.sort((a,b)=>a.num-b.num).forEach(w=>{
+    const el = document.createElement('div');
+    el.className = 'clue'; el.id = `clue-${w.id}`;
+    el.textContent = `${w.num}. ${w.clue || '(add clue)'}`;
+    el.addEventListener('click', ()=>focusWord(w));
+    container.appendChild(el);
+  });
+}
+renderClues(acrossListEl, across, 'A');
+renderClues(downListEl,   down,   'D');
+
+// Active state & helpers
+let active = { list:'across', index:0, pos:0 };
+
+function getActiveWord(){
+  return (active.list==='across'?across:down)[active.index] || null;
+}
+function paintActive(){
+  // clear
+  for(let i=0;i<R*C;i++){
+    const el = gridEl.children[i];
+    el.classList.remove('word','active');
+  }
+  document.querySelectorAll('.clue').forEach(e=>e.classList.remove('active'));
+
+  const w = getActiveWord(); if(!w) return;
+  w.cells.forEach(([r,c],i)=>{
+    const el = gridEl.children[r*C + c];
+    el.classList.add('word');
+    if(i===active.pos) el.classList.add('active');
+  });
+  const ce = document.getElementById(`clue-${w.id}`);
+  if(ce) ce.classList.add('active');
+}
+function focusActiveCell(){
+  const w = getActiveWord(); if(!w) return;
+  const [r,c] = w.cells[active.pos];
+  const inp = meta[r][c].input; if(inp) inp.focus();
+}
+function setActiveWord(listName, idx){
+  active.list = listName; active.index = idx; active.pos = 0;
+  paintActive(); focusActiveCell();
+}
+function focusWord(w){
+  const list = across.includes(w)?'across':'down';
+  const idx = (list==='across'?across:down).indexOf(w);
+  setActiveWord(list, idx);
+}
+
+if(across.length) setActiveWord('across',0);
+else if(down.length) setActiveWord('down',0);
+
+// ARIA labels
+function setAriaForWord(w){
+  const dir = across.includes(w)?'Across':'Down';
+  w.cells.forEach(([r,c],i)=>{
+    const inp = meta[r][c].input;
+    if(inp) inp.setAttribute('aria-label', `Row ${r+1}, Col ${c+1}, ${dir} ${w.num}, letter ${i+1} of ${w.cells.length}`);
+  });
+}
+across.forEach(setAriaForWord);
+down.forEach(setAriaForWord);
+
+// Validation styling
+function updateCellState(r,c){
+  const m = meta[r][c]; if(!m.input) return;
+  const v = (m.input.value || '').toUpperCase();
+  m.input.value = v;
+  const el = gridEl.children[r*C + c];
+  el.classList.remove('ok','bad');
+  if(!v) return;
+  if(v === m.sol) el.classList.add('ok'); else el.classList.add('bad');
+}
+function move(delta){
+  const w = getActiveWord(); if(!w) return;
+  active.pos = Math.max(0, Math.min(w.cells.length-1, active.pos + delta));
+  paintActive(); focusActiveCell();
+}
+function autoNextIfCorrect(r,c){
+  const m = meta[r][c]; if(!m.input) return;
+  if(m.input.value.toUpperCase() === m.sol){
+    const w = getActiveWord(); if(!w) return;
+    if(active.pos < w.cells.length-1){ active.pos++; paintActive(); focusActiveCell(); }
+  }
+}
+
+// Grid interactions
+gridEl.addEventListener('input', (e)=>{
+  if(!(e.target instanceof HTMLInputElement)) return;
+  // locate r,c
+  let found=null;
+  outer: for(let r=0;r<R;r++){
+    for(let c=0;c<C;c++){
+      if(meta[r][c].input === e.target){ found=[r,c]; break outer; }
+    }
+  }
+  if(!found) return;
+  const [r,c] = found;
+  updateCellState(r,c);
+  autoNextIfCorrect(r,c);
+});
+gridEl.addEventListener('keydown', (e)=>{
+  if(!(e.target instanceof HTMLInputElement)) return;
+  const w = getActiveWord(); if(!w) return;
+
+  const keys = ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Tab','Backspace',' '];
+  if(keys.includes(e.key)) e.preventDefault();
+
+  if(e.key==='ArrowLeft' || (e.key==='ArrowUp' && active.list==='across')) move(-1);
+  if(e.key==='ArrowRight'|| (e.key==='ArrowDown'&& active.list==='across')) move(1);
+  if(e.key==='ArrowUp'   && active.list==='down') move(-1);
+  if(e.key==='ArrowDown' && active.list==='down') move(1);
+  if(e.key===' ') move(1);
+
+  if(e.key==='Tab'){
+    const list = (active.list==='across'?across:down);
+    let n = active.index + (e.shiftKey?-1:1);
+    if(n<0) n=list.length-1; if(n>=list.length) n=0;
+    setActiveWord(active.list, n);
+  }
+  if(e.key==='Backspace'){
+    const [r,c] = w.cells[active.pos];
+    const m = meta[r][c];
+    if(m.input && m.input.value){
+      m.input.value=''; updateCellState(r,c);
+    }else{ move(-1); }
+  }
+});
+
+// Click to choose direction/word
+gridEl.addEventListener('click', (e)=>{
+  const i = Array.prototype.indexOf.call(gridEl.children, e.target.closest('.cell'));
+  if(i<0) return;
+  const r = Math.floor(i / C), c = i % C;
+  if(!meta[r][c].sol) return;
+
+  // Prefer Across if that cell belongs to an Across, else Down.
+  const A = meta[r][c].A, D = meta[r][c].D;
+  if(A){
+    const idx = across.findIndex(x=>x.id===A);
+    setActiveWord('across', idx);
+    // move caret to this exact cell position within the word
+    active.pos = across[idx].cells.findIndex(([rr,cc])=>rr===r&&cc===c);
+    paintActive(); focusActiveCell();
+  }else if(D){
+    const idx = down.findIndex(x=>x.id===D);
+    setActiveWord('down', idx);
+    active.pos = down[idx].cells.findIndex(([rr,cc])=>rr===r&&cc===c);
+    paintActive(); focusActiveCell();
+  }
+});
+
+// Buttons
+function activeCells(){ const w=getActiveWord(); return w ? w.cells : []; }
+
+btnCheckWord.addEventListener('click', ()=>{
+  for(const [r,c] of activeCells()){
+    const el = gridEl.children[r*C + c];
+    const v = (meta[r][c].input?.value||'').toUpperCase();
+    el.classList.remove('ok','bad');
+    if(!v) continue;
+    if(v===meta[r][c].sol) el.classList.add('ok'); else el.classList.add('bad');
+  }
+});
+btnRevealLetter.addEventListener('click', ()=>{
+  const w=getActiveWord(); if(!w) return;
+  const [r,c] = w.cells[active.pos];
+  if(meta[r][c].input){
+    meta[r][c].input.value = meta[r][c].sol;
+    updateCellState(r,c); autoNextIfCorrect(r,c);
+  }
+});
+btnRevealWord.addEventListener('click', ()=>{
+  for(const [r,c] of activeCells()){
+    if(meta[r][c].input){
+      meta[r][c].input.value = meta[r][c].sol;
+      updateCellState(r,c);
+    }
+  }
+});
+btnResetErrors.addEventListener('click', ()=>{
+  for(let i=0;i<R*C;i++) gridEl.children[i].classList.remove('bad');
+});
+btnClearAll.addEventListener('click', ()=>{
+  for(let r=0;r<R;r++) for(let c=0;c<C;c++){
+    const m=meta[r][c]; if(m.input){ m.input.value=''; gridEl.children[r*C+c].classList.remove('ok','bad'); }
+  }
+  active.pos=0; paintActive(); focusActiveCell();
+});
+</script>
+</body>
+</html>
